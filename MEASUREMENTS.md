@@ -1,6 +1,34 @@
-# W600-PICO receiver measurements
+# W600-PICO USB receiver
 
-Hardware tests used the RP2350 fixture in the README, Node 22.22.3,
+The CH340 was the only transport used for the current receiver. The
+board had its USB cable and SWD wiring attached. Power isolation still
+needs a cold start with all SWD wires removed.
+
+The USB tuning experiment found 20 distinct CAP16 windows. A line near
+2440 MHz peaked at signed bins +205, +77, −51 and −179 at centers
+2432, 2437, 2442 and 2447 MHz in 3/5, 5/5, 5/5 and 5/5 windows.
+This is consistent with nominal 40 MS/s. Its source is unknown.
+The peripheral window was readable with bit 29 clear in MicroPython.
+A 4096-sample on-device buffer produced repeated patterns despite
+correct CRCs. The current receiver limits each request to 1024 and
+groups windows on the host.
+
+The final tuning repeat gave 3/5, 4/5, 5/5 and 5/5 matching peaks.
+At 2437 MHz, python3 tests/gain.py alternated gain codes six times each.
+Median mean-removed complex RMS in 8-bit counts was 10.61 for code 0
+and 20.16 for code 1. Ambient activity varied widely. No calibrated gain
+or sensitivity is implied.
+
+Both native and browser profiles passed 18 captures each. The alternating
+8/10-bit soak passed 40 grouped frames in 48.00 seconds. Chrome reported
+zero drops in the short two-format check. The loader rejected a wrong CRC
+and reconnected after a deliberately incomplete raw REPL transfer.
+
+## Historical SWD experiments at a34189b
+
+These results describe the earlier C implementation only.
+
+Hardware tests used the RP2350 fixture from that revision, Node 22.22.3,
 probe firmware 0.1.0 local, W600 JEDEC 0x146085, SWD GP8/GP7, output mask
 zero and UART0 on the CH340. No radio TX mode or flash programming.
 The RAM image SHA-256 was
@@ -17,7 +45,7 @@ WLAN. Values below are inferred rates based on nominal tuning and a
 persistent line near 2440 MHz, possibly an internal harmonic. They are
 not independently calibrated.
 
-Run `python3 host/sweep.py D 6 --dma` for each listed D. The 1024-point
+The historical sweep used one D per run. The 1024-point
 complex FFT subtracts each burst mean and uses a Hann window. At the
 2437 MHz center, a +3 MHz offset should appear near bin 76.8D modulo 1024.
 

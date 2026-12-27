@@ -1,72 +1,61 @@
-"""Loopback transport for ESP Web SDR. Protocol replies come from the MCU."""
+"""Loopback transport for ESP Web SDR. Groups verified MCU windows for the browser."""
 import mimetypes
 import os
 import re
 import secrets
 import signal
-import subprocess
 import threading
-import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-import serial
+from usb import receiver
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = Path(os.environ.get("ESP_WEB", ROOT / "build/esp-web-sdr"))
 HOST = "127.0.0.1:8766"
-DEVICE = "/dev/serial/by-id/usb-1a86_USB2.0-Serial-if00-port0"
 LOCK = threading.Lock()
 
 
 class Session:
-    proc = port = key = None
+    port = key = timer = context = None
 
     def close(self):
-        if self.proc:
-            if self.proc.poll() is None:
-                self.proc.terminate()
-            self.proc.wait(timeout=25)
-            print(self.proc.stdout.read(), flush=True)
-            self.proc = None
-        if self.port:
-            self.port.close()
-        self.key = self.port = None
+        if self.timer:
+            self.timer.cancel()
+        context = self.context
+        self.key = self.port = self.timer = self.context = None
+        if context:
+            context.__exit__(None, None, None)
 
     def open(self):
-        if self.proc and self.proc.poll() is None:
+        if self.port:
             raise RuntimeError("Receiver is busy")
-        self.close()
-        self.port = serial.Serial(DEVICE, 1000000, timeout=1,
-                                  write_timeout=1, exclusive=True)
-        try:
-            time.sleep(1.3)
-            self.proc = subprocess.Popen(
-                ["node", "host/load.mjs", "web"], cwd=ROOT,
-                stdout=subprocess.PIPE, text=True)
-            for line in self.proc.stdout:
-                if line.strip() == "READY":
-                    self.port.reset_input_buffer()
-                    self.key = secrets.token_hex(16)
-                    threading.Thread(target=self.monitor, args=(self.proc,), daemon=True).start()
-                    return self.key.encode()
-            raise RuntimeError("W600 initialization failed")
-        except Exception:
-            self.close()
-            raise
+        context = receiver(web=True)
+        self.port = context.__enter__()
+        self.context = context
+        self.key = secrets.token_hex(16)
+        self.touch()
+        return self.key.encode()
 
-    def monitor(self, proc):
-        proc.wait()
+    def touch(self):
+        if self.timer:
+            self.timer.cancel()
+        self.timer = threading.Timer(120, self.expire, args=(self.key,))
+        self.timer.daemon = True
+        self.timer.start()
+
+    def expire(self, key):
         with LOCK:
-            if self.proc is proc:
+            if key == self.key:
                 self.close()
 
     def command(self, data):
         data = data.strip()
-        if not re.fullmatch(rb'[A-Z0-9 ?]+', data):
+        if not re.fullmatch(rb'(?:SYNC [A-Z0-9]+|INFO|CAPS|LIMITS[?]|RANGE[?]|TRANSPORT[?]|VERSION[?]|GAIN[?]|GAIN MANUAL [01]|FREQ [0-9]+|BANDWIDTH 0|CAP(?:16|20) [0-9]+ [0-9]+|RELEASE)', data):
             raise ValueError("Invalid serial command")
+        self.touch()
         self.port.write(data+b'\n')
-        line = self.port.read_until(b'\n', 512)
+        line = self.port.readline()
         if not line.endswith(b'\n'):
             raise RuntimeError("No complete reply")
         if line.startswith(b'DATA '):
@@ -139,12 +128,12 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     return self.send_error(400)
             self.send(reply)
-        except (ValueError, KeyError, RuntimeError, OSError, subprocess.SubprocessError) as err:
+        except (ValueError, KeyError, RuntimeError, OSError) as err:
             self.send(str(err).encode(), "text/plain", 409)
 
 
 if __name__ == "__main__":
-    if not (WEB / "radio.js").is_file() or not (ROOT / "build/radio.bin").is_file():
+    if not (WEB / "radio.js").is_file() or not (ROOT / "firmware/receiver.py").is_file():
         raise SystemExit("Run make web first")
     signal.signal(signal.SIGTERM, lambda *_: exit())
     try:

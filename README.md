@@ -1,103 +1,59 @@
-# W600-SDR
+# W600-PICO USB burst receiver
 
-Receive-only experiments for W600-PICO. This project runs firmware from
-SRAM and speaks a subset of the [ESP-SDR v6 burst protocol](https://github.com/ESPARGOS/esp-sdr/blob/3ab3b65bb62f2d9427ee33c2c3b627427e729294/docs/protocol.md).
-It does not provide gapless samples. Use the native profile for calculations
-that require a single contiguous window.
+Connect the board's own CH340 USB port to a Linux computer. Leave all
+debug wiring and other supplies disconnected. The receiver uses UART0
+over this cable for reset, RAM upload, control and I/Q. The tested board
+boots WinnerMicro MicroPython v1.10-282-g6a9b3cb-dirty with uctypes and
+ubinascii.crc32. It resets on serial open. Close other serial monitors.
+The device path in host/usb.py assumes one matching CH340.
 
-## Open the receiver
-
-This checkout targets the Linux bench with an RP2350A Blackpill
-CF6088FCDF03D1A3, saved w600-pico policy (GP8 SWDIO, GP7 SWCLK, outputs
-zero), and the W600-PICO CH340 USB bridge. Use Node 22, Python 3 with
-pyserial and NumPy, Make, a host C compiler and Arm GNU bare-metal tools.
-The loader imports the sibling cortex-probe checkout with its host
-dependencies installed. Set PROBE_ROOT to select another checkout.
-
-Run from this project root:
+Install Python 3.10+, pyserial, Git and Make. Run from this directory.
 
 ```sh
-make test
 make web
 python3 host/view.py
 ```
 
-Open [the viewer](http://127.0.0.1:8766/) and choose **Connect W600**.
-Allow several seconds for loading. Try 2437 MHz, 1024 FFT bins and 10-bit
-I/Q. Use **Disconnect** before switching to another tool. The loader ends
-each run after 120 seconds. Wait for cleanup before reconnecting. Use
-only one receiver at a time, including the previous dashboard on port 8765.
+Open [the viewer](http://127.0.0.1:8766) and select **Connect W600**.
+Use 2437 MHz, 1024 FFT and 8 bits to start. Disconnect before running
+bench tests. Idle sessions expire after two minutes. The upstream JS
+is pinned by Makefile. After setup the local viewer works offline.
 
-The viewer uses the pinned [ESP Web SDR](https://github.com/ESPARGOS/esp-web-sdr/tree/6995ed78915a034be54be68abf986d608d7624c4)
-app.js and radio.js unmodified. A local transport keeps the CH340 open
-while the RP2350 loads RAM. The local page labels the hardware, removes
-ESP flashing controls and restricts FFT sizes. The public website's reset
-sequence can discard the RAM image. Do not flash an ESP32 binary to this board.
+## Updating and recovery
 
-## Serial API
+Replace firmware/receiver.py and reconnect. The host checks the boot
+banner at 115200 baud, stages compact source through raw REPL, checks
+length and CRC32 before execution, and synchronizes at 1 Mbaud. CRC
+detects accidental corruption only. Use trusted local files. The loader
+retries bootstrap once. On failure close the session and reconnect, or
+unplug and reconnect USB. STOP restores the UART and saved digital
+registers. Reset for a clean RF state. No flash writes or boot file edits
+are required. The existing boot.py on the test board prints an exception
+before the REPL, which the loader tolerates.
 
-UART0 at 1 Mbaud, 8N1. Send one ASCII line with LF and consume its entire
-reply before the next command. The target handles parsing, retuning, gain,
-DMA, packing and CRC. The host relays serial data. The firmware requires
-the loader to initialize clocks, RF and the halted CPU context.
+For boards missing MicroPython, [WEMOS documents serial installation](https://www.wemos.cc/en/latest/tutorials/w600/get_started_with_micropython_w600.html).
+Flashing replaces persistent firmware and was not tested here.
 
-| Loader profile | INFO | Samples per reply |
-| --- | --- | --- |
-| native | W600SDR 6 burst 1024 | 1–1024 in one acquisition |
-| web | ESP32SDR 6 burst 4096 | Up to four separate windows |
+## Capture protocol
 
-The web identity is a compatibility alias. The upstream client accepts
-only listed families and requires at least 4096 samples. CAPS includes
-W600 and, in web mode, SEGMENTS1024. Every 1024-sample boundary in the
-web payload is discontinuous. Preserve these boundaries when saving data.
-No padding or replay is used to extend a capture.
+The receiver implements a subset of [ESP-SDR v6](https://github.com/ESPARGOS/esp-sdr/blob/3ab3b65bb62f2d9427ee33c2c3b627427e729294/docs/protocol.md).
+Use host/usb.py receiver() for native W600SDR 6 burst 1024. FREQ
+accepts 2412–2462 MHz in 1 MHz steps. GAIN MANUAL accepts 0 or 1
+(uncalibrated). CAP16 or CAP20 takes a sample count and rate index 1.
+DATA includes count, CRC32 and coarse acquisition microseconds, followed
+by little-endian packed signed I and inverted Q. Timing excludes packing
+and delivery. The nominal 40 MS/s gives 25.6 microseconds per window.
 
-Supported commands include SYNC with a nonce, INFO, CAPS, LIMITS?,
-RANGE?, VERSION?, TRANSPORT?, FREQ (2412–2462 whole MHz), GAIN MANUAL
-0 or 1, GAIN?, BANDWIDTH 0, CAP16, CAP20 and RELEASE. Gain 0 is reduced,
-1 is standard. No hardware AGC, calibrated gain scale, adjustable analog
-bandwidth, on-chip SPEC, continuous IQS or TX is advertised. RELEASE
-acknowledges the single UART client. Closing the host session releases
-the probe. Unsupported commands reply ERR.
+The local adapter presents ESP32SDR 6 burst 4096 for client compatibility
+and reports W600 SEGMENTS1024 in CAPS. It checks each window and retries
+duplicates or low-diversity data up to twice. Four windows have gaps.
+Keep FFT at 1024 or below. No continuous I/Q, calibrated bandwidth,
+transmit mode or direct public web client support.
 
-Example request sequence:
+## Verification
 
-```text
-SYNC 123
-INFO
-FREQ 2437
-GAIN MANUAL 1
-CAP20 1024 1
-```
-
-The last response starts with DATA, sample count, hexadecimal CRC32 and
-elapsed microseconds, then 2560 bytes. The time sums acquisition and DMA
-intervals measured on SysTick, excluding packing and serial gaps. The
-nominal 80 MHz clock and one-wrap assumption are fixture-specific.
-CAP16 sends signed 8-bit I and negated Q. CAP20 packs signed 10-bit I
-and negated Q consecutively LSB first. Negate the decoded second component.
-Only rate code 1 (nominal 40 MS/s) is supported on UART.
-
-## Bench tests
-
-Opening the CH340 resets this board. Use a dedicated test board. The
-loader halts the existing application and uses DMA0, UART0, RF SPI and
-SRAM 0x20040000–0x20044FFF. It verifies the CPU registers and saved SRAM
-on return, leaving the target halted. It does not preserve application
-timing, all interrupt state, or exact analog state. Reset before returning
-to application use. On connection loss power-cycle before retrying.
-
-```sh
-python3 tests/bench.py native
-python3 tests/bench.py web
-python3 host/sweep.py 4 6 --dma
-```
-
-The sweep takes a divider and channel (6 or 7). It writes three separate
-1024-word acquisitions under build and resets the board to recover the
-shared clock. The optional DMA comparison reports counts, without saving
-the application's SRAM. See [measurements](MEASUREMENTS.md).
-The optional browser test needs Playwright, Chrome and the running viewer.
-Run `CHROME=/usr/bin/google-chrome node tests/browser.cjs` with the
-playwright module installed. Upstream web files and builds stay under
-ignored build/. The firmware image is not a standalone bootloader or flash image.
+Run make test offline. With the viewer disconnected run each of
+tests/bench.py native, tests/bench.py web, tests/recovery.py,
+tests/soak.py and tests/spectrum.py with python3. Spectrum needs NumPy.
+With the viewer running, node tests/browser.cjs needs Playwright and
+Chromium. Set CHROME to use an installed browser. See MEASUREMENTS.md.

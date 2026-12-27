@@ -1,32 +1,26 @@
-"""Exercise the actual firmware encoder on the host without accessing MMIO."""
-import ctypes as c
-import random
-import subprocess
+"""Compare the actual MicroPython packing loop with an integer reference."""
+import runpy
+import sys
 import zlib
-from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
-Path("build/codec.c").write_text("""
-#include "../firmware/radio.c"
-unsigned encode(uint32_t *p, unsigned n, unsigned bits, uint8_t *out) {
-    return pack(p,n,bits,out);
-}
-unsigned crc(uint8_t *p, unsigned n){ return checksum(p,n); }
-""")
-subprocess.run(["cc", "-O2", "-fPIC", "-shared", "build/codec.c", "-o", "build/codec.so"], check=True)
-lib = c.CDLL("build/codec.so")
-lib.crc.restype = c.c_uint32
-rng = random.Random(600)
-for bits in (8,10):
-    for n in (1,2,3,511,512,513,1024):
-        raw = ([0, 1023, 0xfffff, 512+512*1024] + [rng.randrange(1<<20) for _ in range(n)])[:n]
-        out = c.create_string_buffer(2561)
-        size = lib.encode((c.c_uint32*n)(*raw),n,bits,out)
-        packed = 0
-        for j,word in enumerate(raw):
-            values = ((word%1024)-512,min(511,512-word//1024))
-            for k,val in enumerate(values):
-                packed |= ((val // (1 << (10-bits))) % (1<<bits)) << ((2*j+k)*bits)
-        assert size == (2*bits*n+7)//8
-        assert out.raw[:size] == packed.to_bytes(size,"little")
-        assert lib.crc(out,size) == zlib.crc32(out.raw[:size])
-print("14 packing and CRC cases passed")
+fake = SimpleNamespace(ARRAY=0, UINT32=0, NATIVE=0,
+    struct=lambda addr, desc, mode: SimpleNamespace(v=[0]*desc['v'][1]))
+with patch.dict(sys.modules, uctypes=fake, ubinascii=zlib):
+    fw = runpy.run_path('firmware/receiver.py')
+
+for bits in (8, 10):
+    for count in (1, 2, 3, 5, 513, 1023, 1024):
+        value = 0
+        for j in range(count):
+            i, q = (j*17)%1024, (j*31)%1024
+            fw['adc'][j] = i + 1024*q
+            for k, sample in enumerate((i-512, min(511, 512-q))):
+                code = (sample // (2**(10-bits))) % (2**bits)
+                value += code << ((2*j+k)*bits)
+        size = (count*bits+3)//4
+        buf = bytearray(size)
+        assert fw['pack'](buf, 0, count, bits) == size
+        assert buf == value.to_bytes(size, 'little')
+print('14 packing checks passed')

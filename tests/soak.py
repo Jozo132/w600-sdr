@@ -1,16 +1,20 @@
 import sys
 import time
 import zlib
-sys.path.insert(0, 'host')
+sys.path.insert(0,'host')
 from usb import receiver
 
-with receiver(True) as port:
-    start = time.monotonic()
-    for bits in [16, 20] * 20:
-        port.write(('CAP%d 4096 1\n' % bits).encode())
-        tag, count, crc, elapsed = port.readline().split()
-        assert tag == b'DATA' and count == b'4096'
-        size = 512 * bits
-        raw = port.read(size)
-        assert len(raw) == size and zlib.crc32(raw) == int(crc, 16)
-    print('40 frames passed in %.2f seconds' % (time.monotonic() - start))
+with receiver() as p:
+    for b in (2,4):
+        for d in (1,2,4,8,16):
+            start = time.monotonic()
+            seen = set()
+            p.write(f'BURST {b} {d} 32\n'.encode())
+            for j in range(32):
+                tag,seq,n,crc = p.readline().split()
+                assert tag==b'IQ' and int(seq)==j and int(n)==256*b//d
+                data = p.read(int(n))
+                assert len(data)==int(n) and zlib.crc32(data)==int(crc,16)
+                seen.add(crc)
+            print(b,d,len(seen),round(32/(time.monotonic()-start),1),'frames/s',flush=True)
+            assert len(seen)==32

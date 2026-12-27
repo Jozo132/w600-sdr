@@ -1,6 +1,68 @@
-# W600-PICO USB receiver
+# Native USB receiver measurements
 
-The CH340 was the only transport used for the current receiver. The
+The W600-PICO used CH340 exclusively. SWD wires remained attached but
+unused. Cold boot with every SWD wire removed remains unverified. The
+user confirmed direct Chrome reception at 115200 baud on Scope. The
+JavaScript loader also passed a physical serial harness check, including
+fallback after a reset, low-resolution batches and four CAP20 windows.
+The two Chrome regression pages used a simulated serial port. A physical
+Chrome session on the ESP page has not been confirmed.
+
+## Throughput and integrity
+
+The direct Python bench changes baud in place to 1 Mbaud. Each cell below
+is a single 32-frame batch in windows/s, including headers and payload.
+All 320 frames passed sequence, length, CRC and within-batch uniqueness
+checks after adding bounded retries for duplicate quantized frames.
+
+| Averaging factor | Output pairs | 2+2 bits | 4+4 bits |
+|---:|---:|---:|---:|
+| 1 | 1024 | 119.7 | 69.3 |
+| 2 | 512 | 211.5 | 128.9 |
+| 4 | 256 | 343.0 | 225.7 |
+| 8 | 128 | 501.5 | 361.8 |
+| 16 | 64 | 648.3 | 501.2 |
+
+At 648.3 windows/s, 25.6 µs windows cover about 1.66% of wall time.
+At 115200 baud 8N1, even a perfect serial link can carry only 23040
+2+2 bit pairs/s before headers. At 1 Mbaud the ceiling is 200000.
+Even 16-fold averaging leaves 2.5 million pairs/s within a window.
+Boxcar averaging provides limited alias rejection. Neither the displayed
+span nor the clock divider establishes a usable filtered passband.
+
+The two physical API regressions passed 18 captures each. The recovery
+test rejected an incorrect bootstrap checksum and recovered after a
+partial transfer. The host codec tests cover 24 in-place packing cases.
+Ten signed FFT vectors check bin orientation at all output lengths.
+
+## DMA and shared clock
+
+The native diagnostic used DMA0, incrementing 32-bit words from
+0x4001C000, 4096 bytes, control 0x1000CA and BBP bit 29 clear. For
+each mode the board reset before changing the shared divisor and restored
+the APB clock before replying. This run used an earlier native build
+before adding compact-frame duplicate retries.
+
+| WLAN divisor | Distinct pairs during capture | Distinct pairs after stop |
+|---:|---:|---:|
+| 1 | 1 | 1014 |
+| 2 | 1 | 1015 |
+| 4 | 1 | 1011 |
+| 7 | 1 | 1012 |
+
+Changing the divisor twice in the same session left the latch bit high
+for D=2, 4 and 7. A bit-29-set acquisition lost the native response.
+Do not infer continuous access from DMA completion. No independent
+filtered radio decimator or running FIFO was confirmed. A larger
+on-device output buffer produced repeated words even with valid CRCs.
+The receiver now packs one window in place and the browser groups
+individually checked segments. No root cause for the memory interaction
+has been established.
+
+## Earlier MicroPython loop measurements at 560ca60
+
+
+The CH340 was the only transport used for the earlier receiver. The
 board had its USB cable and SWD wiring attached. Power isolation still
 needs a cold start with all SWD wires removed.
 
@@ -10,7 +72,7 @@ The USB tuning experiment found 20 distinct CAP16 windows. A line near
 This is consistent with nominal 40 MS/s. Its source is unknown.
 The peripheral window was readable with bit 29 clear in MicroPython.
 A 4096-sample on-device buffer produced repeated patterns despite
-correct CRCs. The current receiver limits each request to 1024 and
+correct CRCs. The earlier receiver limits each request to 1024 and
 groups windows on the host.
 
 The final tuning repeat gave 3/5, 4/5, 5/5 and 5/5 matching peaks.

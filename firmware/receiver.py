@@ -57,133 +57,17 @@ def initialize():
     tune(2437)
 
 
-def acquire():
-    # Keep bit 29 clear. Enabling the other memory mapping stopped the
-    # interpreter on this board. Read the frozen peripheral window directly.
-    bbp[2] = 0x01ffe000
-    time.sleep_ms(1)
-    bbp[2] = 0x11ffe000
-    time.sleep_ms(1)
-    bbp[2] = 0x15ffe000
-
-
-def send(data):
-    # The console's text output would insert CR bytes into binary frames.
-    for value in data:
-        left = 1000
-        while uart[7] & 63 >= 12:
-            left -= 1
-            if not left:
-                raise RuntimeError('UART timeout')
-        uart[8] = value
-
-
-def pack(out, pos, count, bits):
-    shift = 10 - bits
-    mask = (1 << bits) - 1
-    acc = held = 0
-    for j in range(count):
-        v = adc[j]
-        i = (v & 1023) - 512
-        q = 512 - ((v >> 10) & 1023)
-        if q == 512:
-            q = 511
-        pair = ((i >> shift) & mask) | (((q >> shift) & mask) << bits)
-        acc |= pair << held
-        held += 2 * bits
-        while held >= 8:
-            out[pos] = acc & 255
-            pos += 1
-            acc >>= 8
-            held -= 8
-    if held:
-        out[pos] = acc
-        pos += 1
-    return pos
-
-
-def capture(buf, count, bits):
+def launch():
+    import machine
     gc.collect()
-    before = time.ticks_us()
-    acquire()
-    elapsed = time.ticks_diff(time.ticks_us(), before)
-    pos = pack(buf, 0, count, bits)
-    payload = memoryview(buf)[:pos]
-    crc = ubinascii.crc32(payload)
-    send(('DATA %d %08x %d\n' % (count, crc, elapsed)).encode())
-    send(payload)
-
-
-def session():
-    limit = 1024
-    gain = 1
-    gc.collect()
-    buf = bytearray(limit * 5 // 2)
-    saved = (clk[1], clk[2], mac[0], mac[1], rx[0], bbp[0], bbp[2], uart[4])
-    try:
-        initialize()
-        send(b'W600 READY\n')
-        time.sleep_ms(40)
-        uart[4] = 0x80001
-        while True:
-            line = sys.stdin.readline().strip()
-            if not line:
-                continue
-            if line == 'STOP':
-                send(b'STOPPED\n')
-                time.sleep_ms(20)
-                return
-            if len(line) > 79:
-                send(b'ERR line\n')
-                continue
-            answer = 'OK'
-            args = line.split()
-            try:
-                if line.startswith('SYNC '):
-                    answer = line
-                elif line == 'INFO':
-                    answer = 'W600SDR 6 burst 1024'
-                elif line == 'CAPS':
-                    answer = 'CAPS W600 GAIN RXLIMITS TUNEEXT'
-                elif line == 'VERSION?':
-                    answer = 'VERSION {"profile":"w600","revision":"unknown"}'
-                elif line == 'TRANSPORT?':
-                    answer = 'TRANSPORT UART 1000000'
-                elif line == 'RANGE?':
-                    answer = 'RANGE 2412 2462 1'
-                elif line == 'LIMITS?':
-                    answer = 'LIMITS {"gain":[0,1,1],"bandwidth":null,"rates":[40000000],"bits":[8,10]}'
-                elif line == 'GAIN?':
-                    answer = 'GAIN MANUAL %d 0 1 1' % gain
-                elif line in ('GAIN MANUAL 0','GAIN MANUAL 1'):
-                    gain = int(line[-1])
-                    rf(0x166600 if gain else 0x167e00)
-                elif args[0] == 'FREQ' and len(args) == 2:
-                    freq = int(args[1])
-                    if 2412 <= freq <= 2462:
-                        tune(freq)
-                    else:
-                        answer = 'ERR frequency'
-                elif args[0] in ('CAP16', 'CAP20') and len(args) == 3:
-                    count = int(args[1])
-                    if not 1 <= count <= limit:
-                        answer = 'ERR samples'
-                    elif args[2] != '1':
-                        answer = 'ERR rate'
-                    else:
-                        capture(buf, count, 8 if args[0] == 'CAP16' else 10)
-                        continue
-                elif line not in ('RELEASE','BANDWIDTH 0'):
-                    answer = 'ERR command'
-            except (ValueError, OverflowError):
-                answer = 'ERR argument'
-            send((answer+'\n').encode())
-    finally:
-        uart[4] = saved[7]
-        bbp[2] = saved[6]
-        bbp[0] = saved[5]
-        rx[0] = saved[4]
-        mac[1] = saved[3]
-        mac[0] = saved[2]
-        clk[2] = saved[1]
-        clk[1] = saved[0]
+    global arena
+    arena = bytearray(5120)
+    base = (u.addressof(arena)+511) & ~511
+    assert base+4608 <= u.addressof(arena)+len(arena)
+    code = u.addressof(image)
+    assert code % 4 == 0
+    vtor = regs(0xe000ed08, 1)
+    u.bytearray_at(base, 512)[:] = u.bytes_at(vtor[0], 512)
+    regs(base, 128)[15] = code | 1
+    initialize()
+    vtor[0] = base

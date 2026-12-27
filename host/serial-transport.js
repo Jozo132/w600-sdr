@@ -1,44 +1,25 @@
-// The upstream radio.js and app.js use a Web Serial-shaped port. Keep the
-// physical CH340 open across RAM loading because opening it resets this board.
 const SerialConnection = {
-  supported: () => true,
+  kind: () => "webserial",
+  supported: () => !!navigator.serial,
   onConnect() {},
   getPorts: async () => [],
   requestPort: async () => {
-    let sink, token;
-    async function post(path, body) {
-      const response = await fetch('/' + path, {
-        method: 'POST',
-        headers: { 'X-Session': token || '-' },
-        body,
-      });
-      if (!response.ok) throw Error(await response.text());
-      return new Uint8Array(await response.arrayBuffer());
-    }
+    const link=await W600.choose()
+    let sink
     return {
-      getInfo: () => ({}),
-      setSignals: async () => {},
+      getInfo:()=>({}),
+      setSignals:async()=>{},
       async open() {
-        token = new TextDecoder().decode(await post('open', '1'));
-        this.readable = new ReadableStream({
-          start(controller) {
-            sink = controller;
-          },
-        });
+        await link.start('ESP',s=>document.querySelector('#usbStatus').textContent=s)
+        this.readable = new ReadableStream({start(c){sink=c}})
         this.writable = new WritableStream({
-          async write(data) {
-            sink.enqueue(await post('command', data));
-          },
-        });
+          async write(data) { sink.enqueue(await link.esp(dec.decode(data).trim())) }
+        })
       },
-      async close() {
-        if (token) await post('close');
-        token = null;
-      },
-    };
-  },
-};
-
+      async close() { await link.stop() }
+    }
+  }
+}
 // Do not interpret grouped windows as one phase-coherent FFT.
 window.addEventListener('DOMContentLoaded', () => {
   const size = document.getElementById('fft');

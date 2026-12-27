@@ -8,7 +8,7 @@ from usb import receiver
 
 mode = sys.argv[1]
 assert mode in ("native", "web")
-limit = 1024 if mode == "native" else 4096
+limit = 1024
 with receiver(mode == "web") as port:
     def request(op):
         port.write((op+"\n").encode())
@@ -17,7 +17,7 @@ with receiver(mode == "web") as port:
         return reply.decode().strip()
 
     assert request("SYNC abc123") == "SYNC abc123"
-    assert request("INFO") == ("W600SDR 6 burst 1024" if mode == "native" else "ESP32SDR 6 burst 4096")
+    assert request("INFO") == ("W600SDR 6 burst 1024" if mode == "native" else "ESP32SDR 6 burst 1024")
     assert "W600" in request("CAPS")
     assert json.loads(request("LIMITS?").removeprefix("LIMITS "))["rates"] == [40000000]
     for op in ["CAP20 0 1", f"CAP16 {limit+1} 1", "CAP20 1024 2", "GAIN MANUAL 2",
@@ -37,8 +37,5 @@ with receiver(mode == "web") as port:
                 assert len(data) == size and zlib.crc32(data) == int(crc,16)
                 if n > 1:
                     assert len(set(data)) > 8
-                if n == 4096:
-                    step = size//4
-                    assert len({data[i:i+step] for i in range(0,size,step)}) == 4
     assert request("RELEASE") == "OK"
     print(mode, "18 captures passed")

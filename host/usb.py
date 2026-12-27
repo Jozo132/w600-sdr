@@ -19,7 +19,12 @@ def upload(port, script):
         raise RuntimeError('MicroPython upload failed')
 
 
-def bootstrap(port):
+def repl(port):
+    port.dtr = False
+    port.rts = False
+    time.sleep(.15)
+    port.dtr = True
+    port.rts = True
     time.sleep(1.3)
     banner = port.read_all()
     if b'WinnerMicro module with W600' not in banner:
@@ -27,6 +32,10 @@ def bootstrap(port):
     port.write(b'\r\x03\x03\r\x01')
     if not port.read_until(b'raw REPL; CTRL-B to exit', 1024).endswith(b'raw REPL; CTRL-B to exit') or not port.read_until(b'>', 16).endswith(b'>'):
         raise RuntimeError('Could not enter the W600 raw REPL')
+
+
+def bootstrap(port):
+    repl(port)
     source = (ROOT / 'firmware/receiver.py').read_bytes()
     source = b'\n'.join(line.replace(b'    ', b' ') for line in source.splitlines()
                         if line.strip() and not line.lstrip().startswith(b'#'))
@@ -58,71 +67,26 @@ def receiver(web=False):
                 port.close()
                 time.sleep(.4)
                 port.open()
-        upload(port, b'session()')
-        if (ready := port.readline()) != b'W600 READY\n':
-            raise RuntimeError('W600 did not enter receiver mode '+repr(ready+port.read_until(b'\x04>',512)))
-        port.baudrate = 1000000
+        import base64
+        code = (ROOT/'build/radio.bin').read_bytes()
+        upload(port, b"image=bytearray(ubinascii.a2b_base64(" + repr(base64.b64encode(code)).encode() +
+               b"))\nprint(ubinascii.crc32(image))")
+        result = port.read_until(b'\x04>', 512)
+        if result.replace(b"\r",b"") != str(zlib.crc32(code)).encode() + b"\n\x04\x04>":
+            raise RuntimeError(repr(result))
+        upload(port, b'launch()')
+        banner = port.read_until(b'NATIVE READY\n', 1024)
+        if not banner.endswith(b'NATIVE READY\n'):
+            raise RuntimeError(repr(banner))
+        port.write(b'FAST\n')
+        assert port.readline() == b'OK\n'
         time.sleep(.08)
+        port.baudrate = 1000000
+        port.write(b'API ESP\n' if web else b'API RAW\n')
+        assert port.readline() == b'OK\n'
         try:
-            port.write(b'SYNC usb\n')
-            if port.readline() != b'SYNC usb\n':
-                raise RuntimeError('UART synchronization failed')
-            yield BrowserPort(port) if web else port
+            yield port
         finally:
             port.write(b'STOP\n')
-            if not port.read_until(b'STOPPED\n', 12000).endswith(b'STOPPED\n'):
-                raise RuntimeError('Receiver did not acknowledge stop. Reset the W600.')
-            port.baudrate = 115200
-            if not port.read_until(b'\x04>', 512).endswith(b'\x04\x04>'):
-                raise RuntimeError('Receiver did not return to MicroPython')
-            port.write(b'\x02')
-
-
-class BrowserPort:
-    """Adapt separate MCU frames to the web client's minimum capture size."""
-    def __init__(self, port):
-        self.port = port
-        self.pending = b''
-
-    def write(self, data):
-        args = data.split()
-        if args[0] not in (b'CAP16', b'CAP20') or len(args) != 3 or args[2] != b'1':
-            self.port.write(data)
-            self.pending = self.port.readline()
-            if self.pending == b'W600SDR 6 burst 1024\n':
-                self.pending = b'ESP32SDR 6 burst 4096\n'
-            elif self.pending.startswith(b'CAPS '):
-                self.pending = self.pending.rstrip()+b' SEGMENTS1024\n'
-            return
-        count = int(args[1])
-        if not 1 <= count <= 4096:
-            self.pending = b'ERR samples\n'
-            return
-        chunks = []
-        elapsed = 0
-        for offset in range(0, count, 1024):
-            n = min(1024, count-offset)
-            size = (n*int(args[0][3:])+7)//8
-            for _ in range(3):
-                self.port.write(b'%s %d 1\n' % (args[0], n))
-                tag, length, crc, us = self.port.readline().split()
-                if tag != b'DATA' or int(length) != n:
-                    raise RuntimeError('Invalid window header')
-                raw = self.port.read(size)
-                if len(raw) != size or zlib.crc32(raw) != int(crc, 16):
-                    raise RuntimeError('Invalid window payload')
-                elapsed += int(us)
-                if raw not in chunks and (n < 128 or len(set(raw)) > 8):
-                    chunks.append(raw)
-                    break
-            else:
-                raise RuntimeError('Repeated or invalid window')
-        raw = b''.join(chunks)
-        self.pending = b'DATA %d %08x %d\n' % (count, zlib.crc32(raw), elapsed) + raw
-
-    def readline(self):
-        return self.read(self.pending.index(b'\n')+1)
-
-    def read(self, size):
-        data, self.pending = self.pending[:size], self.pending[size:]
-        return data
+            if port.readline() != b'STOPPED\n':
+                raise RuntimeError('No reset acknowledgement')

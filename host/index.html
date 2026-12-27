@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,"><title>W600 · Spectrum scope</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#090f16;color:#e3edf6;font:15px system-ui}main{max-width:1390px;margin:auto;padding:0 4vw}header,section,nav,footer{display:flex;align-items:center;gap:18px;flex-wrap:wrap}header{min-height:84px;border-bottom:1px solid #263341}header svg{width:37px;color:#67ebc3}h1{font-size:20px;letter-spacing:-.6px;margin:0}a{margin-left:auto;color:#a8bfd3;text-decoration:none}a:hover{color:white}button,input,select{font:inherit;color:inherit;background:#182330;border:1px solid #304155;border-radius:7px;padding:10px 12px}button,select{cursor:pointer}button{background:#75ecc7;color:#071913;font-weight:650}button:disabled{opacity:.6}section{margin:26px 0;gap:16px}label,small,footer,nav{color:#97acbf;font:12px ui-monospace,monospace}input,select{display:block;margin-top:8px;font-size:15px}input{width:118px}aside{margin-left:auto;text-align:right}strong{font:26px ui-monospace,monospace;color:#78ebc9;display:block;margin-top:5px}article{border:1px solid #2a3848;background:#0d1620;border-radius:12px;overflow:hidden}nav,footer{padding:16px 18px;justify-content:space-between}nav{background:#131e2a}canvas{display:block;width:100%;height:26vh;min-height:170px}#water{height:30vh;border-top:1px solid #2a3848;image-rendering:pixelated}#axis{display:flex;justify-content:space-between;padding:9px;color:#8da5ba;font:12px monospace}#message{font-size:14px;color:#9adccf}footer{padding:18px 0}#badge{color:#f3be7a}#scale{display:inline-block;width:100px;height:7px;background:linear-gradient(90deg,#09121e,#11478c,#0daba1,#ffe48a)}@media(max-width:700px){header{padding:15px 0;gap:9px}a{font-size:13px}aside{margin:0;text-align:left}section{gap:10px}label{flex:1}nav{gap:8px}#message{width:100%}}
+</style>
+<main><header><svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M1 18h6l4-9 5 20 5-25 5 21 4-7h5"/></svg><h1>W600 Scope</h1>
+<a href="esp.html">ESP-SDR ↗</a><button id="connect">Connect USB</button></header>
+<section>
+<label>Center · MHz<input type="number" id="freq" min="2412" max="2462" value="2437"></label>
+<label>Gain<select id="gain"><option>1</option><option>0</option></select></label>
+<label>I/Q depth<select id="bits"><option value="2">2 + 2 bits</option><option value="4">4 + 4 bits</option></select></label>
+<label>Span · nominal<select id="divisor"><option value="1">40 MHz</option><option value="2">20 MHz</option><option value="4">10 MHz</option><option value="8">5 MHz</option><option value="16">2.5 MHz</option></select></label>
+<aside><small>Strongest bin · MHz</small><strong id="peak">—</strong></aside>
+</section>
+<article><nav><span id="badge">● OFFLINE</span><span id="message" role="status">Connect your W600 via its CH340 USB port</span><span id="speed">— windows/s</span></nav>
+<canvas id="trace" width="1280" height="300"></canvas><div id="axis"></div><canvas id="water" width="1024" height="320"></canvas>
+<nav><span>Waterfall · newest first</span><span>−65 dBFS &nbsp;<i id="scale"></i>&nbsp; 0</span><span id="count">0 windows</span></nav></article>
+<footer><span>RX only · Separate 25.6 µs windows · Gaps between captures</span><span>Boxcar averaging · Aliasing possible</span></footer></main>
+<script src="link.js"></script><script src="scope.js"></script></html>

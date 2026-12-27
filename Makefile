@@ -13,13 +13,13 @@ web: test native
 
 .PHONY: all test web
 
-native: build/radio.bin
+native: build/radio.bin build/clocked.bin
 
-build/radio.bin: firmware/radio.c firmware/ram.ld Makefile
+build/%.bin: firmware/%.c firmware/common.h firmware/ram.ld Makefile
 	mkdir -p build
-	arm-none-eabi-gcc -mcpu=cortex-m3 -mthumb -Os -Wall -Werror -fpie -ffreestanding -nostdlib -Wl,-Tfirmware/ram.ld,-e,run,--build-id=none $< -o build/radio.elf
-	arm-none-eabi-objcopy -O binary -j .text -j .rodata build/radio.elf $@
-	test "$$(arm-none-eabi-nm build/radio.elf | awk '/ T run$$/{print $$1}')" = 00000000
+	arm-none-eabi-gcc -mcpu=cortex-m3 -mthumb -Os -Wall -Werror -fpie -ffreestanding -nostdlib -Wl,-Tfirmware/ram.ld,-e,run,--build-id=none $< -o build/$*.elf
+	arm-none-eabi-objcopy -O binary -j .text -j .rodata build/$*.elf $@
+	test "$$(arm-none-eabi-nm build/$*.elf | awk '/ T run$$/{print $$1}')" = 00000000
 
 .PHONY: native
 
@@ -30,3 +30,12 @@ serve: site
 	python3 -m http.server 8766 --bind 127.0.0.1 --directory build/site
 
 .PHONY: site serve
+
+CH340 := /dev/serial/by-id/usb-1a86_USB2.0-Serial-if00-port0
+serial-fast:
+	stty -F $(CH340) -hupcl
+
+serial-default:
+	stty -F $(CH340) hupcl
+
+.PHONY: serial-fast serial-default

@@ -22,7 +22,7 @@ function reset(center,d) {
   water.fillRect(0,0,1024,320)
   el('axis').replaceChildren(...[-2,-1,0,1,2].map(i=>{
     const s=document.createElement('span')
-    s.textContent=center+i*10/d
+    s.textContent=d===2048?(i*10000/d).toFixed(2)+' kHz':center+i*10/d
     return s
   }))
   el('peak').textContent='—'
@@ -33,7 +33,7 @@ function spectrum(data,bits) {
   const mask=(1<<bits)-1, top=1<<(bits-1)
   let a=0,b=0
   for(let i=0;i<n;i++){
-    const offset=i*2*bits, v=data[offset>>3]>>(offset%8)
+    const offset=i*2*bits, v=bits===8?data[2*i]|(data[2*i+1]<<8):data[offset>>3]>>(offset%8)
     x[i]=((v&mask)^top)-top
     y[i]=top-(((v>>bits)&mask)^top)
     a+=x[i];b+=y[i]
@@ -78,9 +78,17 @@ function draw(data,bits,d,center) {
   trace.strokeStyle='#67ebc3';trace.lineWidth=1.6;trace.stroke()
   trace.lineTo(1280,300);trace.lineTo(0,300)
   trace.fillStyle='#5eebc418';trace.fill()
-  el('peak').textContent=(center+(p.indexOf(Math.max(...p))/n-.5)*40/d).toFixed(3)
+  const offset=(p.indexOf(Math.max(...p))/n-.5)*40/d
+  el('peak').textContent=d===2048?(offset*1000).toFixed(3):(center+offset).toFixed(3)
 }
-reset(2437,1)
+el('mode').onchange=()=>{
+  const clock=el('mode').value==='CLOCK'
+  for(const id of ['bits','divisor']) el(id).parentElement.hidden=clock
+  el('note').textContent=clock?'32 samples averaged every 51.2 µs · Sparse RF coverage':'Separate 25.6 µs windows · Gaps between captures'
+  el('peakLabel').textContent=clock?'Aliased offset · kHz':'Strongest bin · MHz'
+  reset(+el('freq').value,clock?2048:1)
+}
+el('mode').onchange()
 el('connect').onclick=async()=>{
   const btn=el('connect')
   if(running){running=false;btn.disabled=true;return}
@@ -89,7 +97,9 @@ el('connect').onclick=async()=>{
   try{
     btn.disabled=true
     link=await W600.choose()
-    await link.start('RAW',status)
+    el('mode').disabled=true
+    const clock=el('mode').value==='CLOCK'
+    await link.start(el('mode').value,status)
     running=true;btn.disabled=false;btn.textContent='Disconnect'
     el('badge').textContent='● RECEIVING'
     let config='',last=performance.now(),frames=0
@@ -102,7 +112,19 @@ el('connect').onclick=async()=>{
       const key=[f,g,b,d].join()
       if(config!==key){
         for(const s of ['FREQ '+f,'GAIN MANUAL '+g]) if(await link.command(s)!=='OK') throw Error('Tuning failed')
-        reset(f,d);config=key
+        reset(f,clock?2048:d);config=key
+      }
+      if(clock){
+        let maxLate=0
+        await link.clocked(()=>running && +el('freq').value===f && +el('gain').value===g,(data,late)=>{
+          maxLate=Math.max(maxLate,late)
+          total+=256
+          draw(data,8,2048,f)
+          el('count').textContent=total+' pairs'
+          el('speed').textContent='19.531 kS/s · 8+8 bits'
+          status(link.baud+' baud · max lateness '+(maxLate*12.5)+' ns')
+        })
+        continue
       }
       status(link.baud+' baud · '+1024/d+' samples/window')
       await link.burst(b,d,link.baud>115200?8:2,data=>{
@@ -120,6 +142,7 @@ el('connect').onclick=async()=>{
   finally{
     running=false
     await link?.stop().catch(()=>{})
+    el('mode').disabled=false
     btn.disabled=false;btn.textContent='Connect USB';el('badge').textContent='● OFFLINE'
     el('speed').textContent='— windows/s'
   }

@@ -1,4 +1,4 @@
-# W600-PICO native USB burst receiver
+# W600-PICO native USB receiver
 
 Use the board's CH340 cable for power, reset, firmware loading, control
 and data. Both pages use Web Serial directly. The server serves static
@@ -14,6 +14,7 @@ client. Later offline builds can use make serve with the checkout present.
 
 ```sh
 make web
+make serial-fast
 make serve
 ```
 
@@ -27,12 +28,30 @@ Disconnect before switching dashboards.
 - [ESP-SDR](http://127.0.0.1:8766/esp.html) uses the upstream app and radio
   JavaScript with a W600 transport. Select 8 or 10 bits and FFT ≤1024.
 
-Chrome on the test machine received at **115200 baud**. After boot the
-page tries 1 Mbaud. Changing the Web Serial baud requires reopening the
-port. If that resets the target, the page reloads at 115200 and stays
-there. The 1 Mbaud bench results use an in-place baud change. The speed
-shown by Scope is the active connection rate. No raw WebUSB driver is
-required or included.
+## Web Serial at 1 Mbaud
+
+On Linux, close any active dashboard connection and run `make serial-fast`
+after plugging in the board. It disables HUPCL on this CH340 only so that
+reopening the serial port at 1000000 baud preserves RAM execution. Chrome
+reception at this speed was confirmed on the bench. No serial helper
+runs during capture. USB replugging and some other serial clients can
+restore HUPCL. To restore it manually, disconnect and run
+`make serial-default`. Both targets use the CH340 by-id path in Makefile.
+
+If the board resets on reopen, burst mode reloads at 115200 baud. Clocked
+mode requires 1 Mbaud. Select the desired mode before connecting.
+
+## Clocked I/Q in Scope
+
+Select **Clocked · 19.53 kS/s**. The second RAM image schedules one output
+pair every 4096 CPU ticks (51.2 µs nominal), averaging the first 32 pairs
+of each newly triggered window. It sends signed 8+8-bit pairs continuously
+while the browser drains the stream. Changing gain or frequency restarts
+the stream. The FFT covers 256 output pairs and labels offsets in kHz.
+A 32-sample average covers only 0.8 µs per interval. Strong signals can
+alias anywhere in the plot. A peak here cannot by itself establish the
+RF frequency. This mode does not provide gapless RF coverage or a
+calibrated 19.53 kHz receive filter.
 
 ## RAM boot and recovery
 
@@ -57,11 +76,22 @@ Persistent flashing was not tested.
 
 ## Wire APIs
 
-Send ASCII commands ending in LF, one request at a time. Both modes
+Send ASCII commands ending in LF, one request at a time. The RAW and ESP profiles
 accept INFO, CAPS, SYNC token, FREQ 2412 through 2462 in integer MHz,
 GAIN MANUAL 0 or 1, GAIN?, LIMITS?, RELEASE and STOP. Errors start with
 ERR. Binary data immediately follows its header, without a trailing LF.
 Checksums are hexadecimal CRC32 of the payload.
+
+### API CLOCK
+
+The clocked image accepts FAST, SYNC, API CLOCK, FREQ, GAIN MANUAL,
+CLOCK and STOP. CLOCK returns `CLOCK 4096 256` followed by fixed 520-byte
+packets. Bytes 0–511 are interleaved I and inverted Q. The little-endian
+trailer contains a 16-bit wrapping packet counter starting at zero,
+16-bit maximum scheduling lateness in CPU ticks, and payload CRC32.
+Send a single + byte at least every 320 packets (Scope uses 64) to keep
+receiving. A single ! byte or heartbeat timeout ends transmission at a
+packet boundary followed by END and LF. STOP resets from command mode.
 
 ### API RAW
 
@@ -104,6 +134,7 @@ python3 tests/bench.py native
 python3 tests/bench.py web
 python3 tests/recovery.py
 python3 tests/soak.py
+python3 tests/clocked.py
 python3 tests/dma.py
 python3 tests/spectrum.py
 python3 tests/gain.py

@@ -104,6 +104,7 @@ class W600 {
   async start(api,progress=()=>{}) {
     try {
       const bundle=await (await fetch('/receiver.json',{cache:'no-store'})).json()
+      if(api==='CLOCK') bundle.image=bundle.clocked
       progress('Loading receiver into RAM')
       await this.boot(bundle)
       try {
@@ -115,12 +116,33 @@ class W600 {
         if(await this.until('\n',256,650)!=='SYNC link\n') throw Error('Reset on reopen')
       } catch {
         await this.close()
+        if(api==='CLOCK') throw Error('Clocked mode requires 1 Mbaud. Disconnect, run make serial-fast and retry.')
         progress('Bridge reset · reloading at 115200')
         await this.boot(bundle)
       }
       if(await this.command('API '+api)!=='OK') throw Error('API unavailable')
       progress(this.baud+' baud')
     } catch(e) { await this.close(); throw e }
+  }
+  async clocked(active,onFrame) {
+    if(await this.command('CLOCK')!=='CLOCK 4096 256') throw Error('Clocked stream unavailable')
+    let stopping=false
+    for(let j=0;;j++) {
+      if(!stopping&&!active()) { await this.write('!'); stopping=true }
+      if(!stopping && j%64===63) await this.write('+')
+      const prefix=await this.read(4)
+      if(stopping && dec.decode(prefix)==='END\n') return
+      const packet=new Uint8Array(520)
+      packet.set(prefix)
+      packet.set(await this.read(516),4)
+      const tail=new DataView(packet.buffer,512)
+      const iq=packet.subarray(0,512)
+      if(tail.getUint16(0,true)!==(j&65535)||tail.getUint32(4,true)!==w600Crc(iq))
+        throw Error('Clocked sequence or CRC error')
+      const late=tail.getUint16(2,true)
+      if(late>=4096) throw Error('Sample deadline missed')
+      if(!stopping) onFrame(iq,late)
+    }
   }
   async burst(bits,d,n,onFrame) {
     await this.write('BURST '+bits+' '+d+' '+n+'\n')

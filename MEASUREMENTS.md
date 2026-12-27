@@ -2,11 +2,49 @@
 
 The W600-PICO used CH340 exclusively. SWD wires remained attached but
 unused. Cold boot with every SWD wire removed remains unverified. The
-user confirmed direct Chrome reception at 115200 baud on Scope. The
+user confirmed direct browser reception at 1 Mbaud after clearing HUPCL
+on the Linux CH340. With HUPCL set, the dashboard used 115200 baud. The
 JavaScript loader also passed a physical serial harness check, including
 fallback after a reset, low-resolution batches and four CAP20 windows.
 The two Chrome regression pages used a simulated serial port. A physical
 Chrome session on the ESP page has not been confirmed.
+
+## Clocked output and baseband routing
+
+Live Web Serial verification at 2444 MHz and gain 0 showed the Scope
+count advance from 214016 to 265472 pairs at 1000000 baud with a
+reported maximum lateness of 200 ns.
+
+The clocked image (SHA-256
+`f7acbe18df19a7fdb0d3c1183431cbb13f754395f54703a1727c228f48783147`)
+ran at nominal 80 MHz with 1 Mbaud UART0 and SysTick reload 159999.
+The physical tests/clocked.py run checked 256-pair packets, including
+heartbeats and a stop request for each center.
+
+| MHz | Packets | Observed pairs/s | Worst lateness (ticks) |
+|---:|---:|---:|---:|
+| 2437 | 1001 | 19527.3 | 16 |
+| 2442 | 1001 | 19527.1 | 16 |
+| 2432 | 1001 | 19527.0 | 16 |
+
+All 3003 packets passed sequence and payload CRC. Each run had 1001
+distinct payload CRCs. Rates include startup and stop overhead. The
+nominal cadence is 19531.25 pairs/s. The reported worst polling lateness
+was 200 ns at nominal clock speed, measured just before arming. This is
+a software counter measurement, with 12.5 ns nominal resolution. The
+ADC trigger latency and actual sampling jitter have no external timing
+calibration. The output averages 32 samples out of each 2048 nominal
+ADC intervals. Bandwidth and alias rejection remain unqualified.
+
+The earlier observation of a held word applies **after the capture fills**.
+Starting DMA0 immediately at 0x4001c000 produced 270 word transitions
+followed by a constant suffix, for both fixed and incrementing sources.
+Adding 45, 90 or 135 delay-loop iterations reduced that to 180, 90 and 0.
+The live held value matched frozen word 1023 in 12/12 toggles. Bit 26
+alone rearmed the receiver. Three fixed and incrementing route sweeps
+found no updates at 0x20008000 with this selector. A sustained hardware
+FIFO or independent decimator has not been established. The clocked path
+uses periodic rearm and CPU reads. The burst path uses DMA.
 
 ## Throughput and integrity
 

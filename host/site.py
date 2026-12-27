@@ -12,7 +12,7 @@ source = Path('firmware/receiver.py').read_bytes()
 source = b'\n'.join(line.replace(b'    ', b' ') for line in source.splitlines()
                     if line.strip() and not line.lstrip().startswith(b'#'))
 (out/'receiver.json').write_text(json.dumps(dict(source=encode(source),literal=repr(source),
-    image=encode(Path('build/radio.bin').read_bytes()))))
+    clocked=encode(Path('build/clocked.bin').read_bytes()), image=encode(Path('build/radio.bin').read_bytes()))))
 for name in ['link.js','index.html','scope.js','serial-transport.js']:
     shutil.copyfile(Path('host')/name,out/name)
 web=Path('build/esp-web-sdr')

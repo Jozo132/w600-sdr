@@ -13,6 +13,24 @@ connection. It does not transmit or modify flash.
 
 <img width="1411" height="1127" alt="image" src="https://github.com/user-attachments/assets/32f17a96-72ab-4a41-82e8-658ad3df9ee7" />
 
+## The W600 MCU
+
+The WinnerMicro W600 is a 32-bit Wi-Fi microcontroller combining an Arm
+Cortex-M3 core with a 2.4 GHz radio, baseband and MAC. Its published
+specifications include:
+
+- 80 MHz CPU and 288 KB of on-chip data memory.
+- IEEE 802.11 b/g/n Wi-Fi with an integrated 2.4 GHz transceiver.
+- Eight-channel DMA and interfaces including UART, SPI, I2C, I2S, SDIO,
+  GPIO and PWM.
+
+The tested [W600-PICO](https://www.wemos.cc/en/latest/w600/w600_pico.html)
+board has 1 MB flash, operates at 3.3 V, exposes 15 digital I/O pins, and
+ships with MicroPython. Its CH340 USB-to-serial bridge provides the
+connection used here. See the [W600 hardware reference](https://w.electrodragon.com/w/W600)
+for chip specifications. The I/Q capture behavior below is an experimental
+finding, not a claim about a documented continuous SDR interface.
+
 ## The discovered path
 
 The tested receive setup tunes the 2.4 GHz radio and selects the BBP
@@ -83,13 +101,30 @@ checks are [tests/rearm.py](tests/rearm.py) and
 
 ## W600-PICO receiver
 
+Open the [W600 Scope](https://jozo132.github.io/w600-sdr/) or
+[ESP-SDR dashboard](https://jozo132.github.io/w600-sdr/esp.html) in a
+desktop browser with Web Serial support, such as Chrome. Connect a
+W600-PICO running the supported MicroPython firmware with a USB data
+cable, select **Connect USB** or **Connect W600**, and choose the CH340
+serial port. No local build or server is required. Close other serial
+monitors and use one dashboard at a time.
+
+Burst mode can fall back to 115200 baud if the board resets when the
+port reopens. Clocked mode requires a working 1 Mbaud connection and may
+need the Linux serial configuration described below. The loader's
+MicroPython requirements and recovery instructions are also below.
+
+The site is built and published by GitHub Actions when changes are pushed
+to `master`. Repository Pages settings must use **GitHub Actions** as the
+deployment source.
+
 Use the board's CH340 cable for power, reset, firmware loading, control
 and data. Both pages use Web Serial directly. The server serves static
 files only. No debugger, serial daemon or WebSocket transport is needed.
 Use a trusted localhost or HTTPS origin. The device executes the code
 supplied by the page.
 
-## Quick start
+## Local build
 
 Build with GNU Arm Embedded GCC and binutils, Python 3, Git, Make, a host
 C compiler and Node.js. The first build fetches the pinned ESP Web SDR
@@ -247,3 +282,8 @@ sample positions in the final retained ring. The emulator test executes
 the compiled image starting at native entry after RAM upload. It models
 UART bytes, synthetic samples and fitted bus timing. Neither test proves
 continuous RF coverage. See MEASUREMENTS.md for the observed stale word.
+
+## License
+
+This project is licensed under the [GNU General Public License, version 3](LICENSE).
+The fetched ESP Web SDR client retains its upstream license and notices.

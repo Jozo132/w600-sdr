@@ -17,7 +17,7 @@ Object.defineProperty(navigator,'serial',{value:{requestPort:async()=>{
         const s=new TextDecoder().decode(bytes)
         if(s.endsWith('\x01')) return reply('raw REPL; CTRL-B to exit\n>')
         if(s==='\x04'){
-          const bundle=await (await fetch('/receiver.json')).json()
+          const bundle=await (await fetch('receiver.json')).json()
           reply('OK')
           for(const [name,key] of [['_source','source'],['image','image']]){
             if(source.includes(name+'=')){

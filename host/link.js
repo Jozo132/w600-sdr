@@ -11,7 +11,7 @@ function w600Crc(data) {
 }
 class W600 {
   static async choose() {
-    if (!navigator.serial) throw Error('Open localhost in a Web Serial browser such as Chrome.')
+    if (!navigator.serial) throw Error('Use HTTPS or localhost in a Web Serial browser such as Chrome.')
     return new W600(await navigator.serial.requestPort({filters:[{usbVendorId:0x1a86,usbProductId:0x7523}]}))
   }
   constructor(port) { this.port = port }
@@ -103,7 +103,7 @@ class W600 {
   }
   async start(api,progress=()=>{}) {
     try {
-      const bundle=await (await fetch('/receiver.json',{cache:'no-store'})).json()
+      const bundle=await (await fetch('receiver.json',{cache:'no-store'})).json()
       if(api==='CLOCK') bundle.image=bundle.clocked
       progress('Loading receiver into RAM')
       await this.boot(bundle)

@@ -30,5 +30,5 @@ data = data.replace(b'<body>', b"""<body><style>
     #openFlasher,#openOther,#openUSB,#firmwareWarning,#chipIdentity{display:none!important}
     </style>""")
 data=data.replace(b'<script defer src="serial-transport.js"',b'<script defer src="link.js"></script><script defer src="serial-transport.js"')
-data=data.replace(b'<body>',b'<body><div style="padding:8px"><a href="/">W600 Scope</a> &nbsp; <span id="usbStatus">Web Serial</span></div>')
+data=data.replace(b'<body>',b'<body><div style="padding:8px"><a href="./">W600 Scope</a> &nbsp; <span id="usbStatus">Web Serial</span></div>')
 (out/'esp.html').write_bytes(data)

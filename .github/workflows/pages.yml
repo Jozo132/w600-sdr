@@ -1,0 +1,49 @@
+name: Deploy SDR to GitHub Pages
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ARM toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi binutils-arm-none-eabi
+      - name: Build firmware and site
+        run: make web
+      - name: Install browser test dependency
+        run: npm install --no-save --no-package-lock --ignore-scripts playwright@1.58.2
+      - name: Test site at a project path
+        run: |
+          python3 -m http.server 8766 --bind 127.0.0.1 --directory build &
+          server=$!
+          trap 'kill "$server"' EXIT
+          CHROME=/usr/bin/google-chrome W600_URL=http://127.0.0.1:8766/site/ node tests/browser.cjs
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

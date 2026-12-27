@@ -55,7 +55,15 @@ def stage(port, source, expected):
 
 
 @contextmanager
-def receiver(web=False, clocked=False):
+def receiver(web=False, clocked=False, rearm=False):
+    if sum((web, clocked, rearm)) > 1:
+        raise ValueError('Choose only one receiver profile')
+    image, api = ('radio', 'ESP' if web else 'RAW')
+    if clocked:
+        image, api = 'clocked', 'CLOCK'
+    if rearm:
+        image, api = 'rearm', 'REARM'
+    code = (ROOT / 'build' / (image + '.bin')).read_bytes()
     with serial.Serial(DEVICE, 115200, timeout=3, write_timeout=1, exclusive=True) as port:
         for attempt in range(2):
             try:
@@ -68,7 +76,6 @@ def receiver(web=False, clocked=False):
                 time.sleep(.4)
                 port.open()
         import base64
-        code = (ROOT/'build'/('clocked.bin' if clocked else 'radio.bin')).read_bytes()
         upload(port, b"image=bytearray(ubinascii.a2b_base64(" + repr(base64.b64encode(code)).encode() +
                b"))\nprint(ubinascii.crc32(image))")
         result = port.read_until(b'\x04>', 512)
@@ -82,7 +89,7 @@ def receiver(web=False, clocked=False):
         assert port.readline() == b'OK\n'
         time.sleep(.08)
         port.baudrate = 1000000
-        port.write(b'API CLOCK\n' if clocked else b'API ESP\n' if web else b'API RAW\n')
+        port.write(f'API {api}\n'.encode())
         assert port.readline() == b'OK\n'
         try:
             yield port

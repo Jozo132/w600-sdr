@@ -206,3 +206,51 @@ most 0.1 MB/s before headers. No overflow or gapless timing guarantee.
   reply decoded to 8192 interleaved floats, with zero dropped captures
   reported during those checks. This tests browser interoperability
   through the local adapter, not direct use of the public hosted page.
+
+## Paired DMA retrigger experiment
+
+At 2437 MHz, nominal 80 MHz CPU and WLAN divisor 1, the RAM diagnostic
+used DMA0 to copy the fixed live head (0x4001c000) into a 512-word
+destination ring. DMA1 repeatedly wrote HOLD (0x15ffe000) then ON
+(0x11ffe000) for the rest of each 64- or 128-word pattern to 0x40000b08.
+Bit 26 causes a real rearm. Leaving it low yielded a full ring of the
+last frozen word. Ending with two HOLD beats yielded frozen word zero on
+the final DMA read at both periods, exposing a stale sample at the seam.
+The alternate SRAM path is not used.
+
+The same RAM binary ran on the CH340 board and cortex-emu at 554ed8f.
+SHA-256 was
+`c2d96b80b5c2d76461644726435484e1978384502ed96093e76fbac85a5c9af7`.
+Each command reads 8192 bytes and writes 8192 bytes of control, or
+32768 for mixed bursts. Timing includes software polling and setup,
+measured in CPU ticks with SysTick reload 159999.
+
+| Read / write burst | Silicon ticks | Emulator ticks | ADC selection within last trigger |
+|---|---:|---:|---|
+| 1 / 1 | 53284 | 53288 | 1, 14, 27, 40 and onward by 13 |
+| 4 / 4 | 30747 | 30760 | 7, 9, 11, 13 and onward by 30 per group |
+| 1 / 4 | 92888 | 92866 | approximately 7, 29, 52, 75, steps of 22 or 23 |
+
+Single-beat DMA therefore provides hardware subsampling within a trigger.
+For a 64-word pattern the last 62 samples aligned with the frozen stride.
+For a 128-word pattern the capture reached the final word and repeated
+before rearm. Four-beat and mixed transfers have uneven spacing. These
+strides are sensitive to competing CPU bus traffic and are not a filtered
+decimation path. Single-bit clears of bits 13–24 in the default capture
+pattern did not change the live plateau index (272 for that probe) in
+24 trials. Independent filtering and gapless low-rate I/Q remain unverified.
+
+An early freeze after 40, 568, 1092, 1618 or 2142 CPU ticks changed words
+through indices 10, 273, 535, 798 or 1023 in three runs. Later words
+retained the previous acquisition. A full ring of varying data is
+insufficient evidence for continuity.
+
+An SRAM-only check found that reload alone advances beyond the transfer
+length. Source and destination wrapping require their own enable bits
+and byte spans. A repeated source pattern failed near the 16-bit byte
+counter rollover for eight tested combinations. Paired auto-reload lost
+serial response near that boundary, recovered by CH340 reset. Use finite
+transfers. The diagnostic uses software restarts between blocks and
+checked 1024 blocks each for single/64, four/64 and four/128 with no
+count errors. Only the final ring per mode was compared. No timing bound
+is established across restarts or for other arbitration loads.

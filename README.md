@@ -139,3 +139,28 @@ python3 tests/dma.py
 python3 tests/spectrum.py
 python3 tests/gain.py
 ```
+
+## Paired DMA research
+
+The separate rearm image is a bench diagnostic. It does not replace
+Scope's clocked receiver. Disconnect the browser before a physical run.
+
+```sh
+make build/rearm.bin
+python3 tests/rearm.py
+make serial-fast
+```
+
+With a built cortex-emu WASM module, run the same RAM image without
+hardware. Pass the file path as the first argument. For sibling checkouts
+the command is
+
+```sh
+node tests/emu-rearm.cjs ../cortex-probe/tools/cortex-emu/wasm/dist/cortex_emu.wasm
+```
+
+The Python test checks physical transfer counts, partial freezes and
+sample positions in the final retained ring. The emulator test executes
+the compiled image starting at native entry after RAM upload. It models
+UART bytes, synthetic samples and fitted bus timing. Neither test proves
+continuous RF coverage. See MEASUREMENTS.md for the observed stale word.

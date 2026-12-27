@@ -1,4 +1,87 @@
-# W600-PICO native USB receiver
+# W600 I/Q capture research
+
+This project came to be when capturing and calibrating the W600 behavior for my hardware emulator.
+Using [cortex-probe](https://github.com/Jozo132/cortex-probe) to examine a
+physical W600 and [cortex-emu](https://github.com/Jozo132/cortex-emu) to run
+the same diagnostic firmware, the investigation found a usable receive I/Q
+capture path in the W600 baseband. The result is a model of a **triggered,
+finite capture**, not evidence of a continuous sample FIFO.
+
+The repository also turns that finding into a RAM-only receiver for the
+W600-PICO, with browser-based spectrum displays over its CH340 serial
+connection. It does not transmit or modify flash.
+
+<img width="1411" height="1127" alt="image" src="https://github.com/user-attachments/assets/32f17a96-72ab-4a41-82e8-658ad3df9ee7" />
+
+## The discovered path
+
+The tested receive setup tunes the 2.4 GHz radio and selects the BBP
+capture window at `0x4001c000`. A capture holds 1024 32-bit words. Each
+word contains two offset-binary 10-bit values: I in bits 0-9 and Q in
+bits 10-19. The receiver subtracts 512 from I and inverts Q around 512
+for its signed output convention. The nominal capture rate is 40 million
+complex pairs per second, or about 25.6 microseconds per window; the
+rate is inferred from frequency-offset measurements, not independently
+calibrated.
+
+```text
+2.4 GHz RF -> receiver/baseband -> triggered 1024-pair capture
+                                         |
+                                0x4001c000 window
+                                         |
+                           CPU or DMA -> RAM -> UART -> browser
+```
+
+The control register is `0x40000b08`. In the tested configuration,
+`0x11ffe000` enables acquisition and `0x15ffe000` holds it; bit 26
+distinguishes these states. After a hold, clearing bit 26 rearms the
+capture. Bit 29 affects routing between the peripheral window and an
+alternate `0x20008000` route; the current receiver uses the peripheral
+window with bit 29 clear. These are observations of the tested settings,
+not a complete specification of the BBP.
+
+While a capture fills, reads from the fixed address `0x4001c000` can
+observe a changing live head. After the capture fills, that address holds
+the last captured word. Holding the capture makes its indexed words
+available for reading from `0x4001c000 + 4 * index`. Freezing early leaves
+later words from the previous capture, so a full buffer of varying words
+alone does not prove that the entire buffer is fresh.
+
+## Evidence and emulator model
+
+- Physical sweeps found a persistent line at frequency offsets consistent
+  with a nominal 40 MS/s capture and with rates scaled by the shared WLAN
+  clock divider. The signal source and absolute clock rate were not
+  independently established.
+- After a capture filled, the live held value matched frozen word 1023 in
+  12 of 12 toggles. Earlier freezes changed progressively more of the
+  1024-word window; later words retained the previous acquisition.
+- Paired DMA experiments read the live head while repeatedly holding and
+  rearming the capture. At one tested arbitration setting, single-beat
+  reads aligned with frozen sample indices 1, 14, 27, 40 and onward.
+  Other burst settings produced different, uneven spacing. These are
+  observed bus-timing effects, not a filtered decimator.
+- The same compiled diagnostic ran on silicon and in cortex-emu, using
+  synthetic samples and fitted bus timing in the emulator. For the
+  single-beat test, measured completion was 53284 CPU ticks on silicon
+  and 53288 in the emulator. This is a match for the tested workload,
+  not validation of all W600 peripherals or timing conditions.
+
+The alternate SRAM route did not demonstrate a running I/Q stream in the
+tested sweeps. Neither it nor the peripheral route established continuous
+RF coverage, an independent receive filter, calibrated bandwidth, or
+gapless low-rate I/Q. The serial receiver sends separate windows or
+periodic snapshots; a valid checksum alone does not establish freshness
+or continuity. See [measurements](MEASUREMENTS.md) for experimental
+conditions, additional results, and limitations.
+
+The implementation is in [firmware/radio.c](firmware/radio.c),
+[firmware/clocked.c](firmware/clocked.c), and
+[firmware/rearm.c](firmware/rearm.c). The paired silicon and emulator
+checks are [tests/rearm.py](tests/rearm.py) and
+[tests/emu-rearm.cjs](tests/emu-rearm.cjs).
+
+## W600-PICO receiver
 
 Use the board's CH340 cable for power, reset, firmware loading, control
 and data. Both pages use Web Serial directly. The server serves static
